@@ -34,7 +34,7 @@ Rows are the expected label, columns the label the gateway's decision maps to.
 
 | p50 | p95 | max |
 | --- | --- | --- |
-| 0.06 ms | 0.17 ms | 3.27 ms |
+| 0.06 ms | 0.14 ms | 2.87 ms |
 
 ### Pre-filter reach (no LLM was used)
 
