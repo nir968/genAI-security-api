@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import type { DecidedBy } from '../api/types';
 import { splitRich } from '../lib/invisible';
 import { splitMasks } from '../lib/masks';
 import { humanizeDataType } from '../lib/format';
@@ -86,6 +87,28 @@ export function HighlightedRich({ text }: { text: string }) {
         ),
       )}
     </>
+  );
+}
+
+/** A small "LLM" marker for rows and results that the LLM arbiter decided. */
+export function LlmChip() {
+  return (
+    <span
+      title="Decided by the LLM arbiter"
+      className="inline-block rounded border border-violet-400/50 bg-violet-400/15 px-1.5 py-0.5 text-[11px] font-semibold text-violet-300"
+    >
+      LLM
+    </span>
+  );
+}
+
+/** "Decided by: rules" / "Decided by: LLM arbiter", with the arbiter's reason when there is one. */
+export function DecidedBy({ decidedBy, reason }: { decidedBy: DecidedBy; reason?: string | null }) {
+  return (
+    <div className="mt-3 space-y-1 text-sm">
+      <p className="text-ink-dim">{`Decided by: ${decidedBy === 'llm' ? 'LLM arbiter' : 'rules'}`}</p>
+      {reason ? <p className="text-ink-dim">{`Reason: ${reason}`}</p> : null}
+    </div>
   );
 }
 
