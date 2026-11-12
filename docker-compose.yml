@@ -26,7 +26,10 @@ services:
     volumes:
       - gateway-data:/data
     ports:
-      - "8000:8000"
+      # localhost only: the gateway has no user authentication, so it must not be
+      # reachable from other machines. The dashboard (port 5001) reaches it over
+      # the Docker network, not through this published port.
+      - "127.0.0.1:8000:8000"
     networks:
       - app-net
     healthcheck:
