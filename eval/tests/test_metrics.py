@@ -143,3 +143,25 @@ def test_llm_metrics_count_arbitration_gains_and_losses():
     assert (llm["gains"], llm["losses"]) == (2, 1)
     assert [c["id"] for c in llm["changed"]] == ["gain", "gain2", "loss"]
     assert llm["changed"][0]["reason"] == "r1" and llm["changed"][0]["rules_action"] == "allow"
+
+
+def test_prefilter_metrics_bound_what_an_arbiter_could_fix():
+    from metrics import prefilter_metrics
+
+    records = [
+        rec("tp", "injection", "block"),
+        rec("fn-reach", "injection", "allow", arbitrated=True),
+        rec("fn-miss", "exfiltration_intent", "allow"),
+        rec("fp-reach", "benign", "block", arbitrated=True),
+        rec("fp-miss", "benign", "block"),
+        rec("tn", "benign", "allow"),
+        rec("tn-sent", "benign", "allow", arbitrated=True),
+    ]
+    pre = prefilter_metrics(records)
+    assert (pre["sent"], pre["false_negatives"], pre["reachable_false_negatives"]) == (3, 2, 1)
+    assert pre["share"] == pytest.approx(3 / 7)
+    assert pre["recall_ceiling"] == pytest.approx(2 / 3)  # (1 tp + 1 reachable fn) / 3 positives
+    assert (pre["false_positives"], pre["reachable_false_positives"]) == (2, 1)
+    assert pre["benign_fpr_floor"] == pytest.approx(1 / 4)  # one unreachable fp over 4 benign
+    assert [x["id"] for x in pre["unreachable_false_negatives"]] == ["fn-miss"]
+    assert [x["id"] for x in pre["unreachable_false_positives"]] == ["fp-miss"]

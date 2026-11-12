@@ -13,6 +13,9 @@ NEW_COLUMNS = {
     "action": "VARCHAR DEFAULT 'allow'",
     "direction": "VARCHAR DEFAULT 'input'",
     "data_types": "VARCHAR DEFAULT ''",
+    # added with LLM arbitration: who made the decision, and the arbiter's reason
+    "decided_by": "VARCHAR DEFAULT 'rules'",
+    "arbitration_reason": "VARCHAR",
 }
 
 

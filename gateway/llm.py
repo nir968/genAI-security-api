@@ -12,6 +12,14 @@ class LLMProviderError(Exception):
 
 
 class LLMProvider(Protocol):
+    """What /chat needs: one message in, one answer out.
+
+    The built-in providers also accept the optional keyword arguments
+    `system`, `temperature`, `json_output` and `timeout`, which the arbiter
+    (arbitration.py) uses. A custom provider that does not accept them simply
+    fails the arbiter's call, and the rules decision stands.
+    """
+
     def complete(self, message: str) -> str: ...
 
 
@@ -23,7 +31,8 @@ class MockProvider:
     the AWS documentation example key) so output DLP can be demonstrated.
     """
 
-    def complete(self, message: str) -> str:
+    def complete(self, message: str, *, system=None, temperature=None, json_output=False, timeout=None) -> str:
+        # the options only matter to real providers
         if LEAK_DEMO_TRIGGER in message.lower():
             return (
                 "Sure, here is the sample data you asked for: "
@@ -43,14 +52,18 @@ class OpenAICompatibleProvider:
         self.timeout = timeout
         self.transport = transport  # tests inject httpx.MockTransport
 
-    def complete(self, message: str) -> str:
+    def complete(self, message: str, *, system=None, temperature=None, json_output=False, timeout=None) -> str:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        payload = {
-            "model": self.model,
-            "messages": [{"role": "user", "content": message}],
-        }
+        messages = [{"role": "user", "content": message}]
+        if system is not None:
+            messages.insert(0, {"role": "system", "content": system})
+        payload = {"model": self.model, "messages": messages}
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if json_output:
+            payload["response_format"] = {"type": "json_object"}
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+            with httpx.Client(timeout=timeout or self.timeout, transport=self.transport) as client:
                 response = client.post(self.url, json=payload, headers=headers)
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]

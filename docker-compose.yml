@@ -23,6 +23,12 @@ services:
       # root .env file (see .env.example). While it is empty, /scan and the other
       # proxy endpoints answer 503 (fail closed).
       MCP_PROXY_TOKEN: ${MCP_PROXY_TOKEN:-}
+      # Optional LLM arbitration of gray-zone prompts. OFF unless ARBITRATION_ENABLED=true,
+      # and it needs a real LLM (LLM_PROVIDER=openai_compatible plus LLM_MODEL), see the README.
+      ARBITRATION_ENABLED: ${ARBITRATION_ENABLED:-}
+      ARBITRATION_MIN_CONFIDENCE: ${ARBITRATION_MIN_CONFIDENCE:-}
+      ARBITRATION_TIMEOUT_SECONDS: ${ARBITRATION_TIMEOUT_SECONDS:-}
+      ARBITRATION_CACHE_SIZE: ${ARBITRATION_CACHE_SIZE:-}
     volumes:
       - gateway-data:/data
     ports:

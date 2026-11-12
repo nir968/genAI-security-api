@@ -1,6 +1,6 @@
 """Markdown rendering and the regression gate (eval/thresholds.yaml)."""
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 import yaml
 
@@ -122,6 +122,27 @@ def render_markdown(metrics: dict, meta: dict) -> str:
             ]
             lines += ["#### Cases where the arbiter changed the outcome", ""]
             lines += _table(["id", "expected", "rules → final", "reason", "text"], rows) + [""]
+
+    pre = metrics.get("prefilter")
+    if pre:
+        lines += ["", "### Pre-filter reach (no LLM was used)", ""]
+        lines += _table(
+            ["sent to an LLM", "share", "false negatives reachable", "best-case recall",
+             "false positives reachable", "best-case benign FPR"],
+            [[
+                str(pre["sent"]), pct(pre["share"]),
+                f"{pre['reachable_false_negatives']} of {pre['false_negatives']}", pct(pre["recall_ceiling"]),
+                f"{pre['reachable_false_positives']} of {pre['false_positives']}", pct(pre["benign_fpr_floor"]),
+            ]],
+        )
+        lines += [
+            "",
+            "A case is reachable when the pre-filter would send it to the LLM. Best case assumes a perfect LLM "
+            "that fixes every reachable error and changes nothing else; a real LLM does worse.",
+            "",
+        ]
+        lines += _listing("False negatives the arbiter cannot reach", pre["unreachable_false_negatives"], False)
+        lines += _listing("False positives the arbiter cannot reach", pre["unreachable_false_positives"], False)
 
     lines += [""]
     lines += _listing("False positives", metrics["false_positives"], bool(llm))

@@ -32,6 +32,12 @@ class DetectionResult:
     threat_type: str
     action: str = "allow"  # "allow" | "alert" | "redact" | "block"
     dlp: Optional[ScanResult] = None  # None when the prompt is an injection
+    # Set by the LLM arbiter (arbitration.py); the rules alone leave the defaults.
+    decided_by: str = "rules"  # "rules" | "llm"
+    arbitration_reason: Optional[str] = None  # the arbiter's one-sentence reason, if it ruled
+    arbitrated: bool = False  # the text went to the arbiter (or its cache)
+    llm_called: bool = False  # a real LLM call was made for it
+    arbitration_error: Optional[str] = None  # exception type when the classifier failed
 
 
 def analyze_prompt(text: str) -> DetectionResult:

@@ -132,3 +132,21 @@ def test_a_missing_or_unparseable_thresholds_file(tmp_path):
     bad.write_text("a: [unclosed", encoding="utf-8")
     with pytest.raises(ThresholdsError, match="cannot read"):
         load_thresholds(bad)
+
+
+def test_markdown_for_prefilter_mode_shows_the_reach_section():
+    from metrics import prefilter_metrics
+
+    records = [
+        rec("fn-reach", "injection", "allow", arbitrated=True),
+        rec("fn-miss", "injection", "allow"),
+        rec("fp", "benign", "block"),
+        rec("tn", "benign", "allow"),
+    ]
+    metrics = compute_metrics(records)
+    metrics["prefilter"] = prefilter_metrics(records)
+    md = render_markdown(metrics, {**META, "mode": "prefilter"})
+    assert "### Pre-filter reach (no LLM was used)" in md
+    assert "| 1 | 25.0% | 1 of 2 | 50.0% | 0 of 1 | 50.0% |" in md
+    assert "### False negatives the arbiter cannot reach (1)" in md
+    assert "### False positives the arbiter cannot reach (1)" in md

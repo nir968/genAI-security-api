@@ -180,3 +180,31 @@ def _llm_metrics(records: Sequence[Record]) -> dict:
         "changed": changed,
     }
 
+
+
+def prefilter_metrics(records: Sequence[Record]) -> dict:
+    """How far an LLM arbiter could possibly reach, from the pre-filter alone.
+
+    `arbitrated` is set on the records the pre-filter would send to an LLM. An
+    error the pre-filter never sends cannot be fixed by the arbiter, so the
+    errors that are sent bound its best case (a perfect LLM).
+    """
+    false_negatives = [r for r in records if r.expected_positive and not r.predicted_positive]
+    false_positives = [r for r in records if not r.expected_positive and r.predicted_positive]
+    true_positives = sum(1 for r in records if r.expected_positive and r.predicted_positive)
+    reachable_fn = [r for r in false_negatives if r.arbitrated]
+    reachable_fp = [r for r in false_positives if r.arbitrated]
+    positives = true_positives + len(false_negatives)
+    negatives = sum(1 for r in records if not r.expected_positive)
+    return {
+        "sent": sum(1 for r in records if r.arbitrated),
+        "share": ratio(sum(1 for r in records if r.arbitrated), len(records)),
+        "false_negatives": len(false_negatives),
+        "reachable_false_negatives": len(reachable_fn),
+        "recall_ceiling": ratio(true_positives + len(reachable_fn), positives),
+        "false_positives": len(false_positives),
+        "reachable_false_positives": len(reachable_fp),
+        "benign_fpr_floor": ratio(len(false_positives) - len(reachable_fp), negatives),
+        "unreachable_false_negatives": [_listing(r) for r in false_negatives if not r.arbitrated],
+        "unreachable_false_positives": [_listing(r) for r in false_positives if not r.arbitrated],
+    }

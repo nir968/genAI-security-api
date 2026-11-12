@@ -78,7 +78,7 @@ def test_migration_only_adds_what_is_missing(old_engine):
     with old_engine.begin() as connection:
         connection.execute(text("ALTER TABLE request_logs ADD COLUMN direction VARCHAR DEFAULT 'input'"))
 
-    assert migrate_schema(old_engine) == ["action", "data_types"]
+    assert migrate_schema(old_engine) == ["action", "data_types", "decided_by", "arbitration_reason"]
 
 
 def test_migration_ignores_a_database_without_the_table(tmp_path):

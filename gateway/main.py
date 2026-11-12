@@ -4,6 +4,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -12,8 +13,9 @@ from pydantic import BaseModel
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, create_engine, or_
 from sqlalchemy.orm import Session, sessionmaker
 
+from arbitration import Arbiter, build_arbiter_from_env, decide
 from db_base import Base
-from detection import DLP_THREAT_TYPES, DetectionResult, analyze_prompt
+from detection import DLP_THREAT_TYPES, DetectionResult
 from dlp import engine as dlp_engine
 from llm import LLMProvider, build_provider_from_env
 from mcp_security import create_mcp_router
@@ -51,6 +53,9 @@ class RequestLogDB(Base):
     action = Column(String, default="allow")
     direction = Column(String, default="input")  # "input" | "output"
     data_types = Column(String, default="")  # comma-separated
+    # added with LLM arbitration: "rules" | "llm", and the arbiter's reason
+    decided_by = Column(String, default="rules")
+    arbitration_reason = Column(String, nullable=True)
 
 
 @asynccontextmanager
@@ -58,9 +63,11 @@ async def lifespan(app: FastAPI):
     # create the database tables if they don't exist (on startup, not on import)
     Base.metadata.create_all(bind=engine)
     migrate_schema(engine)
-    # validate the DLP policy and LLM settings now: a bad config stops the app
+    # validate the DLP policy, LLM and arbitration settings now: a bad config stops the app
     dlp_engine.init_policy()
     app.state.llm_provider = build_provider_from_env()
+    # None unless ARBITRATION_ENABLED=true: the default behavior is rules only
+    app.state.arbiter = build_arbiter_from_env(app.state.llm_provider)
     yield
 
 
@@ -86,6 +93,11 @@ def get_llm_provider(request: Request) -> LLMProvider:
     return provider if provider is not None else build_provider_from_env()
 
 
+def get_arbiter(request: Request) -> Optional[Arbiter]:
+    """The LLM arbiter chosen at startup, or None when arbitration is off."""
+    return getattr(request.app.state, "arbiter", None)
+
+
 # data models for the request bodies
 class PromptRequest(BaseModel):
     prompt: str
@@ -105,6 +117,8 @@ def save_log_to_db(
     action: str = "allow",
     direction: str = "input",
     data_types=(),
+    decided_by: str = "rules",
+    arbitration_reason: Optional[str] = None,
 ):
     db_log = RequestLogDB(
         prompt=prompt,
@@ -114,6 +128,8 @@ def save_log_to_db(
         action=action,
         direction=direction,
         data_types=",".join(data_types),
+        decided_by=decided_by,
+        arbitration_reason=arbitration_reason,
     )
     db.add(db_log)
     db.commit()
@@ -140,13 +156,20 @@ def _audit_view(text: str, result: DetectionResult):
     return dlp_engine.mask_text(text, scan.findings), scan.data_types
 
 
-def _blocked_exception(result: DetectionResult) -> HTTPException:
+def _arbitration_fields(result: DetectionResult) -> dict:
+    """Added to responses only while arbitration is enabled."""
+    return {"decided_by": result.decided_by, "arbitration_reason": result.arbitration_reason}
+
+
+def _blocked_exception(result: DetectionResult, arbitration_enabled: bool = False) -> HTTPException:
     detail = {
         "error": "Request blocked by GenAI Security Gateway",
         "threat": result.threat_type,
     }
     if result.dlp is not None:
         detail["data_types"] = result.dlp.data_types
+    if arbitration_enabled:
+        detail.update(_arbitration_fields(result))
     return HTTPException(status_code=403, detail=detail)
 
 
@@ -161,6 +184,8 @@ def _log_input(db: Session, text: str, result: DetectionResult):
         result.action,
         "input",
         data_types,
+        result.decided_by,
+        result.arbitration_reason,
     )
 
 
@@ -172,31 +197,37 @@ def health():
 
 # Endpoint for receiving prompts, inspection, and direct synchronous logging
 @app.post("/inspect")
-def inspect_prompt(request: PromptRequest, db: Session = Depends(get_db)):
+def inspect_prompt(
+    request: PromptRequest,
+    db: Session = Depends(get_db),
+    arbiter: Optional[Arbiter] = Depends(get_arbiter),
+):
     _check_length(request.prompt)
-    result = analyze_prompt(request.prompt)
+    result = decide(request.prompt, arbiter)
 
     # log first, so blocked requests are recorded before the 403 is raised
     _log_input(db, request.prompt, result)
 
     if result.is_blocked:
-        raise _blocked_exception(result)
+        raise _blocked_exception(result, arbiter is not None)
 
     if result.action == "redact":
-        return {
+        response = {
             "status": "Redacted",
             "risk_score": result.risk_score,
             "redacted_prompt": result.dlp.redacted_text,
             "data_types": result.dlp.data_types,
         }
-
-    response = {
-        "status": "Allowed",
-        "risk_score": result.risk_score,
-        "message": "Prompt passed security checks successfully",
-    }
-    if result.action == "alert":
-        response["alerts"] = result.dlp.data_types
+    else:
+        response = {
+            "status": "Allowed",
+            "risk_score": result.risk_score,
+            "message": "Prompt passed security checks successfully",
+        }
+        if result.action == "alert":
+            response["alerts"] = result.dlp.data_types
+    if arbiter is not None:
+        response.update(_arbitration_fields(result))
     return response
 
 
@@ -206,14 +237,15 @@ def chat(
     request: ChatRequest,
     db: Session = Depends(get_db),
     provider: LLMProvider = Depends(get_llm_provider),
+    arbiter: Optional[Arbiter] = Depends(get_arbiter),
 ):
     _check_length(request.message)
 
-    # 1. input scan (injection + DLP, same rules as /inspect)
-    result = analyze_prompt(request.message)
+    # 1. input scan (injection + DLP, same rules as /inspect, then the arbiter if enabled)
+    result = decide(request.message, arbiter)
     _log_input(db, request.message, result)
     if result.is_blocked:
-        raise _blocked_exception(result)
+        raise _blocked_exception(result, arbiter is not None)
 
     # a redacted message is what the model gets to see
     model_input = (
@@ -290,7 +322,11 @@ def get_stats(db: Session = Depends(get_db)):
 
 #  History endpoint powering the dashboard's activity chart
 @app.get("/history")
-def get_history(hours: int = 24, db: Session = Depends(get_db)):
+def get_history(
+    hours: int = 24,
+    db: Session = Depends(get_db),
+    arbiter: Optional[Arbiter] = Depends(get_arbiter),
+):
     if hours < 1 or hours > 720:
         raise HTTPException(
             status_code=400, detail="hours must be between 1 and 720"
@@ -326,14 +362,30 @@ def get_history(hours: int = 24, db: Session = Depends(get_db)):
             "action": row.action or ("block" if row.is_blocked else "allow"),
             "direction": row.direction or "input",
             "data_types": [t for t in (row.data_types or "").split(",") if t],
+            # only while arbitration is on, so the default response keeps its shape
+            **(
+                {
+                    "decided_by": row.decided_by or "rules",
+                    "arbitration_reason": row.arbitration_reason,
+                }
+                if arbiter is not None
+                else {}
+            ),
         })
 
     return {"records": records}
 
 
 @app.get("/export-excel")
-def export_logs_to_excel(db: Session = Depends(get_db)):
+def export_logs_to_excel(
+    db: Session = Depends(get_db),
+    arbiter: Optional[Arbiter] = Depends(get_arbiter),
+):
     df = pd.read_sql("SELECT * FROM request_logs", con=db.connection())
+    if arbiter is None:
+        # the arbitration columns only appear while arbitration is on, so the
+        # default export keeps exactly the columns it always had
+        df = df.drop(columns=["decided_by", "arbitration_reason"], errors="ignore")
 
     # Build the workbook in memory; nothing is written to the filesystem
     buffer = io.BytesIO()
