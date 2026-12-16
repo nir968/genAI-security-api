@@ -22,6 +22,19 @@ export const KNOWN_DATA_TYPES = [
   'HIGH_ENTROPY_SECRET',
 ] as const;
 
+/**
+ * Who made a decision. Only present while the gateway runs with
+ * ARBITRATION_ENABLED=true; the default responses do not carry it.
+ */
+export type DecidedBy = 'rules' | 'llm';
+
+/** The two fields the LLM arbiter adds, all optional because arbitration is off by default. */
+export interface ArbitrationFields {
+  decided_by?: DecidedBy;
+  /** the arbiter's one-sentence reason; null when the LLM was not consulted */
+  arbitration_reason?: string | null;
+}
+
 /** GET /health */
 export interface HealthResponse {
   status: string;
@@ -38,7 +51,7 @@ export interface StatsResponse {
 }
 
 /** One element of GET /history -> records */
-export interface HistoryRecord {
+export interface HistoryRecord extends ArbitrationFields {
   /** ISO 8601, UTC, with a trailing "Z" */
   timestamp: string;
   blocked: boolean;
@@ -57,7 +70,7 @@ export interface HistoryResponse {
 }
 
 /** POST /inspect, 200, nothing sensitive or only alerts */
-export interface InspectAllowedResponse {
+export interface InspectAllowedResponse extends ArbitrationFields {
   status: 'Allowed';
   risk_score: number;
   message: string;
@@ -66,7 +79,7 @@ export interface InspectAllowedResponse {
 }
 
 /** POST /inspect, 200, the policy action was "redact" */
-export interface InspectRedactedResponse {
+export interface InspectRedactedResponse extends ArbitrationFields {
   status: 'Redacted';
   risk_score: number;
   redacted_prompt: string;
@@ -76,7 +89,7 @@ export interface InspectRedactedResponse {
 export type InspectResponse = InspectAllowedResponse | InspectRedactedResponse;
 
 /** `detail` of a 403 from /inspect or /chat. Note: no risk score. */
-export interface InspectBlockedDetail {
+export interface InspectBlockedDetail extends ArbitrationFields {
   error: string;
   /** "Prompt Injection" or "DLP Violation" */
   threat: string;

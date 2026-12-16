@@ -4,7 +4,7 @@ import { EXPORT_EXCEL_URL } from '../api/client';
 import { useHistory } from '../api/hooks';
 import { ACTIONS, DIRECTIONS, type Action, type Direction, type HistoryRecord } from '../api/types';
 import { ACTION_LABELS, ActionBadge } from '../components/ActionBadge';
-import { DataTypeChip, EmptyState, ErrorNotice, HighlightedMasks, RangeSelector, Skeleton } from '../components/ui';
+import { DataTypeChip, EmptyState, ErrorNotice, HighlightedMasks, LlmChip, RangeSelector, Skeleton } from '../components/ui';
 import { RANGE_HOURS } from '../lib/buckets';
 import { buildCsv } from '../lib/csv';
 import { collectDataTypes } from '../lib/dataTypes';
@@ -183,7 +183,10 @@ export function Events() {
                           </td>
                           <td className="px-3 py-2 text-ink-dim">{record.direction}</td>
                           <td className="px-3 py-2">
-                            <ActionBadge action={record.action} />
+                            <span className="inline-flex items-center gap-1.5">
+                              <ActionBadge action={record.action} />
+                              {record.decided_by === 'llm' ? <LlmChip /> : null}
+                            </span>
                           </td>
                           <td className="px-3 py-2">{record.threat_type}</td>
                           <td className="px-3 py-2">
@@ -213,6 +216,13 @@ export function Events() {
                               <p className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink">
                                 <HighlightedMasks text={record.prompt} />
                               </p>
+                              {record.arbitration_reason ? (
+                                <p className="mt-2 text-xs text-ink-dim">
+                                  {record.decided_by === 'llm'
+                                    ? `Decided by the LLM arbiter: ${record.arbitration_reason}`
+                                    : `The LLM arbiter reviewed this and the rules decided: ${record.arbitration_reason}`}
+                                </p>
+                              ) : null}
                             </td>
                           </tr>
                         ) : null}

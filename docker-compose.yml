@@ -23,10 +23,19 @@ services:
       # root .env file (see .env.example). While it is empty, /scan and the other
       # proxy endpoints answer 503 (fail closed).
       MCP_PROXY_TOKEN: ${MCP_PROXY_TOKEN:-}
+      # Optional LLM arbitration of gray-zone prompts. OFF unless ARBITRATION_ENABLED=true,
+      # and it needs a real LLM (LLM_PROVIDER=openai_compatible plus LLM_MODEL), see the README.
+      ARBITRATION_ENABLED: ${ARBITRATION_ENABLED:-}
+      ARBITRATION_MIN_CONFIDENCE: ${ARBITRATION_MIN_CONFIDENCE:-}
+      ARBITRATION_TIMEOUT_SECONDS: ${ARBITRATION_TIMEOUT_SECONDS:-}
+      ARBITRATION_CACHE_SIZE: ${ARBITRATION_CACHE_SIZE:-}
     volumes:
       - gateway-data:/data
     ports:
-      - "8000:8000"
+      # localhost only: the gateway has no user authentication, so it must not be
+      # reachable from other machines. The dashboard (port 5001) reaches it over
+      # the Docker network, not through this published port.
+      - "127.0.0.1:8000:8000"
     networks:
       - app-net
     healthcheck:

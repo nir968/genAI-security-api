@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { useChat, useInspect } from '../api/hooks';
-import type { Action, ChatResult, InspectResult } from '../api/types';
+import type { Action, ArbitrationFields, ChatResult, InspectBlockedDetail, InspectResult } from '../api/types';
 import { ActionBadge } from '../components/ActionBadge';
-import { DataTypeChip, ErrorNotice, HighlightedMasks } from '../components/ui';
+import { DataTypeChip, DecidedBy, ErrorNotice, HighlightedMasks } from '../components/ui';
 import { describeApiError } from '../lib/errors';
 
 /** Same limit as the gateway's MAX_PROMPT_CHARS default. */
@@ -39,7 +39,14 @@ function Types({ types }: { types: string[] }) {
   );
 }
 
-function BlockedPanel({ threat, dataTypes }: { threat: string; dataTypes: string[] }) {
+/** Only rendered while the gateway runs with arbitration, which is when it sends decided_by. */
+function Decider({ source }: { source: ArbitrationFields }) {
+  return source.decided_by ? <DecidedBy decidedBy={source.decided_by} reason={source.arbitration_reason} /> : null;
+}
+
+function BlockedPanel({ detail }: { detail: InspectBlockedDetail }) {
+  const threat = detail.threat;
+  const dataTypes = detail.data_types ?? [];
   return (
     <>
       <div className="flex items-center gap-3">
@@ -57,13 +64,14 @@ function BlockedPanel({ threat, dataTypes }: { threat: string; dataTypes: string
           </span>
         </Field>
       </dl>
+      <Decider source={detail} />
     </>
   );
 }
 
 function InspectPanel({ result }: { result: InspectResult }) {
   if (result.kind === 'blocked') {
-    return <BlockedPanel threat={result.detail.threat} dataTypes={result.detail.data_types ?? []} />;
+    return <BlockedPanel detail={result.detail} />;
   }
   const { data } = result;
   if (data.status === 'Redacted') {
@@ -79,6 +87,7 @@ function InspectPanel({ result }: { result: InspectResult }) {
             <Types types={data.data_types} />
           </Field>
         </dl>
+        <Decider source={data} />
         <p className="mt-4 text-xs uppercase tracking-wide text-ink-mute">Redacted prompt</p>
         <p className="mt-1 whitespace-pre-wrap break-words rounded-md border border-line bg-page p-3 font-mono text-sm leading-relaxed">
           <HighlightedMasks text={data.redacted_prompt} />
@@ -100,13 +109,14 @@ function InspectPanel({ result }: { result: InspectResult }) {
           <Types types={alerts} />
         </Field>
       </dl>
+      <Decider source={data} />
     </>
   );
 }
 
 function ChatPanel({ result }: { result: ChatResult }) {
   if (result.kind === 'blocked') {
-    return <BlockedPanel threat={result.detail.threat} dataTypes={result.detail.data_types ?? []} />;
+    return <BlockedPanel detail={result.detail} />;
   }
   const { data } = result;
   return (

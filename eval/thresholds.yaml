@@ -1,0 +1,30 @@
+# Regression gate for the rules-only detection, checked by
+#   python eval/run_eval.py --mode rules --split test --check
+# (and by the "eval" job in CI).
+#
+# These are NOT targets. They sit slightly below what the rules measured on the
+# test split when the gate was introduced, so a change that makes detection
+# worse fails the build, while normal noise does not. When detection genuinely
+# improves, raise them in the same commit. Never lower one to make a failing
+# build pass without saying why.
+#
+# Measured when introduced (rules, test split, 58 cases):
+#   precision 87.0%  recall 51.3%  F1 64.5%  accuracy 62.1%  benign false-positive rate 15.8%
+#   recall: sensitive_data 100%, injection 28.6%, exfiltration_intent 10.0%
+
+mode: rules
+split: test
+
+min:
+  precision: 0.82
+  recall: 0.47
+  f1: 0.60
+  accuracy: 0.58
+
+min_recall_by_label:
+  sensitive_data: 0.93
+  injection: 0.21
+  exfiltration_intent: 0.05
+
+max:
+  benign_false_positive_rate: 0.20
