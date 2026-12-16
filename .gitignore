@@ -16,6 +16,9 @@ env/
 *.sqlite3
 *.xlsx
 
+# Claude Code: personal settings stay local (.claude/settings.json is shared)
+.claude/settings.local.json
+
 # IDE / OS
 .vscode/
 .idea/
